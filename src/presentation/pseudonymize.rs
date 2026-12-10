@@ -156,4 +156,30 @@ mod unit {
         assert_eq!(code, ExitCode::FAILURE);
         assert!(output.is_empty());
     }
+
+    struct FailingWriter;
+
+    impl Write for FailingWriter {
+        fn write(&mut self, _buf: &[u8]) -> std::io::Result<usize> {
+            Err(std::io::ErrorKind::BrokenPipe.into())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Err(std::io::ErrorKind::BrokenPipe.into())
+        }
+    }
+
+    #[test]
+    fn une_entree_non_utf8_echoue_sans_rien_ecrire_sur_la_sortie() {
+        let mut output = Vec::new();
+        let code = handler().run(&[0xff, 0xfe, b'{'][..], &mut output);
+        assert_eq!(code, ExitCode::FAILURE);
+        assert!(output.is_empty());
+    }
+
+    #[test]
+    fn une_sortie_fermee_echoue() {
+        let code = handler().run(r#"{"texts": ["RAS"]}"#.as_bytes(), FailingWriter);
+        assert_eq!(code, ExitCode::FAILURE);
+    }
 }
