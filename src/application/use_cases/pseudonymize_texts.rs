@@ -184,6 +184,38 @@ mod unit {
     }
 
     #[test]
+    fn une_forme_email_emise_sous_un_autre_type_n_est_pas_conservee_dans_un_texte_externe() {
+        let keys = Keys::new(std::array::from_fn(|index| index as u8));
+        let store = MemoryStore::default();
+        store
+            .get_or_create(
+                Kind::Phone,
+                &[9; 32],
+                1,
+                &mut || "florent.greprocourt45@example.com".to_string(),
+                &|| keys.encrypt(Kind::Phone, "06 41 27 83 95"),
+            )
+            .unwrap();
+        let pseudonymizer = Pseudonymizer::new(
+            Keys::new(std::array::from_fn(|index| index as u8)),
+            Box::new(store),
+            GeneratorConfig::default(),
+        );
+        assert!(matches!(
+            pseudonymizer.reverse("florent.greprocourt45@example.com"),
+            Some((Kind::Phone, _))
+        ));
+        let result = PseudonymizeTexts::new(Arc::new(pseudonymizer))
+            .execute(&texts(&["écrire à florent.greprocourt45@example.com"]))
+            .unwrap();
+        assert!(
+            !result[0]
+                .pseudonymized
+                .contains("florent.greprocourt45@example.com")
+        );
+    }
+
+    #[test]
     fn une_forme_reservee_avec_un_magasin_en_panne_fait_echouer_le_passage() {
         let result = use_case(Box::new(FailingStore))
             .execute(&texts(&["tester avec jean.dupont@example.com"]));
