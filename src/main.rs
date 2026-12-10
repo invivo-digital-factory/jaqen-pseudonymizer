@@ -1,12 +1,18 @@
 use std::process::ExitCode;
 
 use jaqen::composition::logging::log_layer;
+use jaqen::composition::panic_guard::{guarded, install_panic_hook};
 use jaqen::composition::pseudonymize::pseudonymize;
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 
 fn main() -> ExitCode {
+    install_panic_hook();
+    guarded(run)
+}
+
+fn run() -> ExitCode {
     tracing_subscriber::registry()
         .with(log_layer(EnvFilter::from_default_env(), std::io::stderr))
         .init();
