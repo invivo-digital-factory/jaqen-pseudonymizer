@@ -304,6 +304,19 @@ mod unit {
     }
 
     #[test]
+    fn une_valeur_ecrite_en_nfc_ou_en_nfd_donne_le_meme_pseudonyme() {
+        let pseudonymizer = with_store(0, Box::new(MemoryStore::default()));
+        let composed = pseudonymizer.pseudonymize(Kind::LastName, "Kerv\u{e9}dec");
+        let decomposed = pseudonymizer.pseudonymize(Kind::LastName, "Kerve\u{301}dec");
+        assert!(composed.reversible);
+        assert_eq!(composed.text, decomposed.text);
+        assert_eq!(
+            pseudonymizer.reverse(&decomposed.text),
+            Some((Kind::LastName, "Kerv\u{e9}dec".to_string()))
+        );
+    }
+
+    #[test]
     fn le_pseudonymiseur_est_send_et_sync() {
         fn assert_send_sync<T: Send + Sync>() {}
         assert_send_sync::<Pseudonymizer>();
