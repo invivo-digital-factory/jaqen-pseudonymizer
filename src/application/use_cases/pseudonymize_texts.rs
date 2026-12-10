@@ -39,7 +39,7 @@ impl PseudonymizeTexts {
 
     fn pseudonymize(&self, text: &str) -> Result<PseudonymizedText, PseudonymizeTextsError> {
         let replaced = replace_spans(text, &detect_spans(text), &self.pseudonymizer, |fragment| {
-            self.pseudonymizer.looks_like_pseudonym(fragment).is_some()
+            self.pseudonymizer.reverse(fragment).is_some()
         });
         if let Some(kind) = replaced.exhausted {
             return Err(PseudonymizeTextsError::NamespaceExhausted(kind));
@@ -102,6 +102,50 @@ mod unit {
             .execute(&texts(&[first[0].pseudonymized.as_str()]))
             .unwrap();
         assert_eq!(again[0].pseudonymized, first[0].pseudonymized);
+    }
+
+    #[test]
+    fn un_texte_externe_qui_ressemble_a_un_pseudonyme_sans_etre_emis_par_le_magasin_est_pseudonymise()
+     {
+        let result = use_case(Box::new(MemoryStore::default()))
+            .execute(&texts(&[
+                "tester avec jean.dupont@example.com",
+                "contact etienne.martin@example.org",
+                "serveur 192.0.2.7",
+            ]))
+            .unwrap();
+        assert_eq!(result[0].typed, "tester avec EMAIL");
+        assert!(!result[0].pseudonymized.contains("jean.dupont"));
+        assert!(!result[1].pseudonymized.contains("etienne.martin"));
+        assert!(!result[2].pseudonymized.contains("192.0.2.7"));
+        assert_ne!(
+            result[0].pseudonymized,
+            "tester avec jean.dupont@example.com"
+        );
+        assert_ne!(
+            result[1].pseudonymized,
+            "contact etienne.martin@example.org"
+        );
+        assert_ne!(result[2].pseudonymized, "serveur 192.0.2.7");
+    }
+
+    #[test]
+    fn repasser_la_sortie_de_jaqen_ne_change_rien_pour_email_telephone_iban_et_ip() {
+        let use_case = use_case(Box::new(MemoryStore::default()));
+        let first = use_case
+            .execute(&texts(&[
+                "ylwenna.kervadec@canary-mail.fr",
+                "06 41 27 83 95",
+                "FR76 3000 6000 0112 3456 7890 189",
+                "10.12.34.56",
+            ]))
+            .unwrap();
+        for item in &first {
+            let again = use_case
+                .execute(&texts(&[item.pseudonymized.as_str()]))
+                .unwrap();
+            assert_eq!(again[0].pseudonymized, item.pseudonymized);
+        }
     }
 
     #[test]
