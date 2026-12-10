@@ -158,4 +158,50 @@ mod unit {
             DataDirError::missing_secret(PathBuf::from("/s"), PathBuf::from("/k")).to_string();
         assert!(message.ends_with("empty JAQEN_DATA_DIR to start a new mapping"));
     }
+
+    #[test]
+    fn un_io_et_un_wal_indisponible_gardent_les_messages_de_scarif() {
+        assert_eq!(
+            DataDirError::io(
+                "read",
+                &PathBuf::from("/data/secret"),
+                std::io::Error::other("denied")
+            )
+            .to_string(),
+            "cannot read /data/secret: denied"
+        );
+        assert_eq!(
+            DataDirError::WalUnavailable {
+                store: PathBuf::from("/data/mapping.sqlite"),
+                mode: "delete".into(),
+            }
+            .to_string(),
+            "the pseudonym store /data/mapping.sqlite cannot use WAL journaling (got delete)"
+        );
+    }
+
+    #[test]
+    fn le_remede_par_defaut_de_jaqen_est_fige_pour_les_trois_variantes() {
+        let remedy = "empty JAQEN_DATA_DIR to start a new mapping";
+        assert_eq!(
+            DataDirError::missing_secret(
+                PathBuf::from("/data/mapping.sqlite"),
+                PathBuf::from("/data/secret")
+            )
+            .to_string(),
+            format!(
+                "the pseudonym store /data/mapping.sqlite exists but its secret /data/secret is missing, so stored pseudonyms can no longer be translated back; {remedy}"
+            )
+        );
+        assert_eq!(
+            DataDirError::corrupt_secret(PathBuf::from("/data/secret")).to_string(),
+            format!("the pseudonym secret /data/secret is corrupt; {remedy}")
+        );
+        assert_eq!(
+            DataDirError::secret_mismatch(PathBuf::from("/data/mapping.sqlite")).to_string(),
+            format!(
+                "the pseudonym store /data/mapping.sqlite was created with another secret; {remedy}"
+            )
+        );
+    }
 }
