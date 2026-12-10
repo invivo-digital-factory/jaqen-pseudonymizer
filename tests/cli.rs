@@ -151,6 +151,33 @@ mod e2e {
     }
 
     #[test]
+    fn rust_log_ecrit_sur_stderr_sans_polluer_la_sortie_standard_ni_fuiter_la_valeur() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut child = Command::new(env!("CARGO_BIN_EXE_jaqen"))
+            .env("JAQEN_DATA_DIR", dir.path())
+            .env("RUST_LOG", "trace")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("binary runs");
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(br#"{"texts": ["ylwenna.kervadec@canary-mail.fr"]}"#)
+            .unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert_eq!(output.status.code(), Some(0));
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        assert_eq!(stdout.lines().count(), 1);
+        let body: Value = serde_json::from_str(stdout.trim_end()).unwrap();
+        assert!(body.get("version").is_some() && body.get("texts").is_some());
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(!stderr.contains("kervadec"));
+    }
+
+    #[test]
     fn la_version_demandee_est_rendue_sans_toucher_au_dossier_de_donnees() {
         let dir = tempfile::tempdir().unwrap();
         let output = run(dir.path(), &["--version"], "");
