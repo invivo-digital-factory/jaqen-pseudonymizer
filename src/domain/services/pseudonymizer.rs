@@ -235,6 +235,53 @@ mod unit {
         assert_eq!(pseudonymizer.reverse("inconnu@example.org"), None);
     }
 
+    fn is_opaque_format(token: &str, label: &str) -> bool {
+        let prefix = format!("<{label} id=");
+        token
+            .strip_prefix(&prefix)
+            .and_then(|rest| rest.strip_suffix('>'))
+            .is_some_and(|id| {
+                id.len() == 8 && id.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f'))
+            })
+    }
+
+    #[test]
+    fn un_jeton_opaque_est_stable_pour_la_meme_cle_label_et_valeur() {
+        let first = with_store(0, Box::new(MemoryStore::default()));
+        let second = with_store(0, Box::new(FailingStore));
+        let token = first.opaque_token("value", "Kervadec2026");
+        assert_eq!(token, first.opaque_token("value", "Kervadec2026"));
+        assert_eq!(token, second.opaque_token("value", "Kervadec2026"));
+    }
+
+    #[test]
+    fn un_jeton_opaque_respecte_le_format_label_id_huit_hexadecimaux() {
+        let pseudonymizer = with_store(0, Box::new(MemoryStore::default()));
+        for label in ["value", "digest", "derived"] {
+            let token = pseudonymizer.opaque_token(label, "ylwenna.kervadec");
+            assert!(is_opaque_format(&token, label), "{token}");
+        }
+    }
+
+    #[test]
+    fn un_jeton_opaque_differe_selon_la_cle_la_valeur_et_le_label() {
+        let first = with_store(0, Box::new(MemoryStore::default()));
+        let second = with_store(1, Box::new(MemoryStore::default()));
+        let token = first.opaque_token("value", "Kervadec2026");
+        assert_ne!(token, second.opaque_token("value", "Kervadec2026"));
+        assert_ne!(token, first.opaque_token("value", "xKERVADECx"));
+        assert_ne!(token, first.opaque_token("derived", "Kervadec2026"));
+    }
+
+    #[test]
+    fn un_jeton_opaque_ne_contient_jamais_la_valeur() {
+        let pseudonymizer = with_store(0, Box::new(MemoryStore::default()));
+        let value = "ylwenna.kervadec";
+        let token = pseudonymizer.opaque_token("derived", value);
+        assert!(!token.contains(value));
+        assert!(!token.contains("kervadec"));
+    }
+
     #[test]
     fn le_pseudonymiseur_est_send_et_sync() {
         fn assert_send_sync<T: Send + Sync>() {}
