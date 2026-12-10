@@ -1,6 +1,5 @@
 use std::path::Path;
 use std::process::ExitCode;
-use std::sync::Arc;
 
 use super::config::data_dir_from_env;
 use crate::application::use_cases::pseudonymize_texts::PseudonymizeTexts;
@@ -12,14 +11,17 @@ use crate::infrastructure::errors::DataDirError;
 use crate::infrastructure::repositories::sqlite_pseudonym_store::SqlitePseudonymStore;
 use crate::presentation::pseudonymize::PseudonymizeHandler;
 
-pub fn open_pseudonymizer(
+pub fn open_pseudonymize_texts(
     data_dir: &Path,
     config: GeneratorConfig,
-) -> Result<Pseudonymizer, DataDirError> {
+) -> Result<PseudonymizeTexts, DataDirError> {
     let directory = open_data_directory(data_dir)?;
     let keys = Keys::new(directory.secret);
     let store = SqlitePseudonymStore::open(&directory.store_path, &keys.key_check())?;
-    Ok(Pseudonymizer::new(keys, Box::new(store), config))
+    Ok(PseudonymizeTexts::new(
+        Pseudonymizer::new(keys, config),
+        Box::new(store),
+    ))
 }
 
 pub fn pseudonymize_handler(data_dir: &Path) -> Result<PseudonymizeHandler, String> {
@@ -27,10 +29,8 @@ pub fn pseudonymize_handler(data_dir: &Path) -> Result<PseudonymizeHandler, Stri
         ipv4_pool: Ipv4Pool::DocumentationNetworksThenIpv6,
         ..GeneratorConfig::default()
     };
-    let pseudonymizer = open_pseudonymizer(data_dir, config).map_err(|error| error.to_string())?;
-    Ok(PseudonymizeHandler::new(PseudonymizeTexts::new(Arc::new(
-        pseudonymizer,
-    ))))
+    let use_case = open_pseudonymize_texts(data_dir, config).map_err(|error| error.to_string())?;
+    Ok(PseudonymizeHandler::new(use_case))
 }
 
 pub fn pseudonymize() -> ExitCode {
@@ -57,9 +57,9 @@ mod unit {
     }
 
     fn known_pseudonym(dir: &Path) -> String {
-        open_pseudonymizer(dir, GeneratorConfig::default())
+        open_pseudonymize_texts(dir, GeneratorConfig::default())
             .unwrap()
-            .pseudonymize(Kind::Email, "alice@example.org")
+            .pseudonymize_value(Kind::Email, "alice@example.org")
             .text
     }
 
@@ -67,7 +67,7 @@ mod unit {
     fn un_repertoire_vide_recoit_une_base() {
         let root = tempfile::tempdir().unwrap();
         let dir = root.path().join("data");
-        open_pseudonymizer(&dir, GeneratorConfig::default()).unwrap();
+        open_pseudonymize_texts(&dir, GeneratorConfig::default()).unwrap();
         assert!(dir.join(STORE_FILE).exists());
     }
 
@@ -83,7 +83,7 @@ mod unit {
         let root = tempfile::tempdir().unwrap();
         known_pseudonym(root.path());
         std::fs::remove_file(root.path().join(SECRET_FILE)).unwrap();
-        let error = open_pseudonymizer(root.path(), GeneratorConfig::default())
+        let error = open_pseudonymize_texts(root.path(), GeneratorConfig::default())
             .err()
             .unwrap();
         assert!(matches!(error, DataDirError::MissingSecret { .. }));
@@ -94,7 +94,7 @@ mod unit {
         let root = tempfile::tempdir().unwrap();
         known_pseudonym(root.path());
         std::fs::write(root.path().join(SECRET_FILE), [7u8; 32]).unwrap();
-        let error = open_pseudonymizer(root.path(), GeneratorConfig::default())
+        let error = open_pseudonymize_texts(root.path(), GeneratorConfig::default())
             .err()
             .unwrap();
         assert!(matches!(error, DataDirError::SecretMismatch { .. }));
@@ -103,8 +103,9 @@ mod unit {
     #[test]
     fn la_base_et_ses_fichiers_wal_et_shm_sont_prives_apres_une_ecriture() {
         let root = tempfile::tempdir().unwrap();
-        let pseudonymizer = open_pseudonymizer(root.path(), GeneratorConfig::default()).unwrap();
-        pseudonymizer.pseudonymize(Kind::Email, "alice@example.org");
+        let pseudonymizer =
+            open_pseudonymize_texts(root.path(), GeneratorConfig::default()).unwrap();
+        pseudonymizer.pseudonymize_value(Kind::Email, "alice@example.org");
         let store = root.path().join(STORE_FILE);
         assert_eq!(mode(&store), 0o600);
         for companion in companion_files(&store) {
@@ -120,17 +121,18 @@ mod unit {
         known_pseudonym(root.path());
         let store = root.path().join(STORE_FILE);
         std::fs::set_permissions(&store, std::fs::Permissions::from_mode(0o644)).unwrap();
-        open_pseudonymizer(root.path(), GeneratorConfig::default()).unwrap();
+        open_pseudonymize_texts(root.path(), GeneratorConfig::default()).unwrap();
         assert_eq!(mode(&store), 0o600);
     }
 
     #[test]
     fn un_pseudonyme_se_traduit_en_retour_sur_la_vraie_base() {
         let root = tempfile::tempdir().unwrap();
-        let pseudonymizer = open_pseudonymizer(root.path(), GeneratorConfig::default()).unwrap();
-        let pseudonym = pseudonymizer.pseudonymize(Kind::Email, "alice@example.org");
+        let pseudonymizer =
+            open_pseudonymize_texts(root.path(), GeneratorConfig::default()).unwrap();
+        let pseudonym = pseudonymizer.pseudonymize_value(Kind::Email, "alice@example.org");
         assert_eq!(
-            pseudonymizer.reverse(&pseudonym.text),
+            pseudonymizer.reverse(&pseudonym.text).unwrap(),
             Some((Kind::Email, "alice@example.org".to_string()))
         );
     }

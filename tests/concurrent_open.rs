@@ -1,6 +1,6 @@
 use std::sync::Barrier;
 
-use jaqen::composition::pseudonymize::open_pseudonymizer;
+use jaqen::composition::pseudonymize::open_pseudonymize_texts;
 use jaqen::domain::types::{GeneratorConfig, Kind};
 use jaqen::infrastructure::data_sources::data_directory::SECRET_FILE;
 use jaqen::infrastructure::errors::DataDirError;
@@ -19,9 +19,9 @@ fn plusieurs_ouvertures_simultanees_d_un_repertoire_vide_donnent_le_meme_pseudon
             .map(|_| {
                 scope.spawn(|| {
                     barrier.wait();
-                    let pseudonymizer = open_pseudonymizer(&dir, GeneratorConfig::default())
+                    let pseudonymizer = open_pseudonymize_texts(&dir, GeneratorConfig::default())
                         .expect("every concurrent open succeeds");
-                    pseudonymizer.pseudonymize(Kind::Email, VALUE).text
+                    pseudonymizer.pseudonymize_value(Kind::Email, VALUE).text
                 })
             })
             .collect();
@@ -35,7 +35,7 @@ fn plusieurs_ouvertures_simultanees_d_un_repertoire_vide_donnent_le_meme_pseudon
     assert_ne!(pseudonyms[0], VALUE);
 
     std::fs::write(dir.join(SECRET_FILE), [7u8; 32]).unwrap();
-    let error = open_pseudonymizer(&dir, GeneratorConfig::default())
+    let error = open_pseudonymize_texts(&dir, GeneratorConfig::default())
         .err()
         .expect("a different key is refused");
     assert!(matches!(error, DataDirError::SecretMismatch { .. }));
