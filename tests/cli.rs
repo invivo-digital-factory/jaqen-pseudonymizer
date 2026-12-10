@@ -24,6 +24,31 @@ fn run(data_dir: &std::path::Path, args: &[&str], input: &str) -> Output {
 mod e2e {
     use super::*;
 
+    fn batch_of_addresses(range: std::ops::Range<u32>) -> String {
+        let addresses: Vec<String> = range
+            .map(|index| {
+                format!(
+                    "\"10.{}.{}.{}\"",
+                    index / 65_536 % 256,
+                    index / 256 % 256,
+                    index % 256
+                )
+            })
+            .collect();
+        format!(r#"{{"texts": [{}]}}"#, addresses.join(","))
+    }
+
+    #[test]
+    fn un_espace_ipv4_rempli_n_empeche_pas_de_nouveaux_passages_de_reussir() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = run(dir.path(), &[], &batch_of_addresses(0..900));
+        assert_eq!(first.status.code(), Some(0));
+        let second = run(dir.path(), &[], &batch_of_addresses(900..1_100));
+        assert_eq!(second.status.code(), Some(0));
+        let body: Value = serde_json::from_slice(&second.stdout).unwrap();
+        assert_eq!(body["texts"].as_array().unwrap().len(), 200);
+    }
+
     #[test]
     fn une_entree_valide_donne_le_json_attendu_et_le_code_zero() {
         let dir = tempfile::tempdir().unwrap();

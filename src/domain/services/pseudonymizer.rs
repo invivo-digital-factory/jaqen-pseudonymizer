@@ -30,6 +30,7 @@ impl Pseudonymizer {
                 text: value.to_string(),
                 reversible: false,
                 exhausted: false,
+                unavailable: false,
             };
         }
         let normalized: String = value.nfc().collect();
@@ -37,16 +38,22 @@ impl Pseudonymizer {
         let mut rng = ChaCha20Rng::from_seed(seed);
         if !kind.is_reversible() {
             return Pseudonym {
-                text: generators::generate(kind, &normalized, &mut rng, &self.config),
+                text: generators::generate(kind, &normalized, &mut rng, &self.config, 0),
                 reversible: false,
                 exhausted: false,
+                unavailable: false,
             };
         }
+        let mut attempt = 0;
         let outcome = self.store.get_or_create(
             kind,
             &seed,
             MAX_DRAWS,
-            &mut || generators::generate(kind, &normalized, &mut rng, &self.config),
+            &mut || {
+                let text = generators::generate(kind, &normalized, &mut rng, &self.config, attempt);
+                attempt += 1;
+                text
+            },
             &|| self.keys.encrypt(kind, &normalized),
         );
         match outcome {
@@ -54,13 +61,14 @@ impl Pseudonymizer {
                 text,
                 reversible: true,
                 exhausted: false,
+                unavailable: false,
             },
             Ok(StoreOutcome::Exhausted) => {
                 tracing::warn!(
                     kind = kind.as_str(),
                     "pseudonym namespace exhausted; an opaque token replaces the value"
                 );
-                opaque(kind, &seed)
+                opaque(kind, &seed, true, false)
             }
             Err(error) => {
                 tracing::warn!(
@@ -68,7 +76,7 @@ impl Pseudonymizer {
                     %error,
                     "pseudonym store unavailable; an opaque token replaces the value"
                 );
-                opaque(kind, &seed)
+                opaque(kind, &seed, false, true)
             }
         }
     }
@@ -101,11 +109,12 @@ impl Pseudonymizer {
     }
 }
 
-fn opaque(kind: Kind, seed: &[u8; 32]) -> Pseudonym {
+fn opaque(kind: Kind, seed: &[u8; 32], exhausted: bool, unavailable: bool) -> Pseudonym {
     Pseudonym {
         text: format!("<{} id={}>", kind.as_str(), hex::encode(&seed[..4])),
         reversible: false,
-        exhausted: true,
+        exhausted,
+        unavailable,
     }
 }
 
@@ -113,6 +122,7 @@ fn opaque(kind: Kind, seed: &[u8; 32]) -> Pseudonym {
 mod unit {
     use super::*;
     use crate::domain::services::test_stores::{ExhaustedStore, FailingStore, MemoryStore};
+    use crate::domain::types::Ipv4Pool;
 
     fn secret(offset: u8) -> [u8; 32] {
         std::array::from_fn(|index| index as u8 + offset)
@@ -159,7 +169,7 @@ mod unit {
     fn un_magasin_qui_echoue_rend_un_jeton_opaque_marque_epuise() {
         let pseudonymizer = with_store(0, Box::new(FailingStore));
         let pseudonym = pseudonymizer.pseudonymize(Kind::Email, "ylwenna.kervadec@canary-mail.fr");
-        assert!(pseudonym.exhausted && !pseudonym.reversible);
+        assert!(pseudonym.unavailable && !pseudonym.exhausted && !pseudonym.reversible);
         assert!(pseudonym.text.starts_with("<email id="));
         assert!(pseudonym.text.ends_with('>'));
     }
@@ -170,6 +180,39 @@ mod unit {
         let pseudonym = pseudonymizer.pseudonymize(Kind::Phone, "06 41 27 83 95");
         assert!(pseudonym.exhausted);
         assert!(pseudonym.text.starts_with("<phone id="));
+    }
+
+    #[test]
+    fn l_option_ipv6_laisse_passer_plus_de_valeurs_que_les_reseaux_ipv4_de_documentation() {
+        let distinct = 1_000;
+        let default = with_store(0, Box::new(MemoryStore::default()));
+        let wide = Pseudonymizer::new(
+            Keys::new(secret(0)),
+            Box::new(MemoryStore::default()),
+            GeneratorConfig {
+                ipv4_pool: Ipv4Pool::DocumentationNetworksThenIpv6,
+                ..GeneratorConfig::default()
+            },
+        );
+        let address = |index: usize| {
+            format!(
+                "10.{}.{}.{}",
+                index / 65_536,
+                index / 256 % 256,
+                index % 256
+            )
+        };
+        let default_exhausted = (0..distinct).any(|index| {
+            default
+                .pseudonymize(Kind::IpAddress, &address(index))
+                .exhausted
+        });
+        let wide_exhausted = (0..distinct).any(|index| {
+            wide.pseudonymize(Kind::IpAddress, &address(index))
+                .exhausted
+        });
+        assert!(default_exhausted);
+        assert!(!wide_exhausted);
     }
 
     #[test]

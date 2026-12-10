@@ -1,12 +1,5 @@
 use super::pseudonymizer::Pseudonymizer;
-use crate::domain::types::{Kind, Span};
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ReplacedText {
-    pub text: String,
-    pub kinds: Vec<Kind>,
-    pub exhausted: bool,
-}
+use crate::domain::types::{ReplacedText, Span};
 
 pub fn replace_spans(
     text: &str,
@@ -16,7 +9,8 @@ pub fn replace_spans(
 ) -> ReplacedText {
     let mut output = text.to_string();
     let mut kinds = Vec::new();
-    let mut exhausted = false;
+    let mut exhausted = None;
+    let mut unavailable = false;
     let mut ordered = spans.to_vec();
     ordered.sort_by_key(|span| std::cmp::Reverse(span.start));
     for span in ordered {
@@ -28,13 +22,17 @@ pub fn replace_spans(
         }
         let pseudonym = pseudonymizer.pseudonymize(span.kind, fragment);
         kinds.push(span.kind);
-        exhausted |= pseudonym.exhausted;
+        if pseudonym.exhausted {
+            exhausted = exhausted.or(Some(span.kind));
+        }
+        unavailable |= pseudonym.unavailable;
         output.replace_range(span.start..span.end, &pseudonym.text);
     }
     ReplacedText {
         text: output,
         kinds,
         exhausted,
+        unavailable,
     }
 }
 
@@ -142,7 +140,7 @@ mod unit {
             pseudonymizer.looks_like_pseudonym(fragment).is_some()
         });
         assert_eq!(replaced.kinds, vec![Kind::Phone, Kind::Email]);
-        assert!(!replaced.exhausted);
+        assert!(replaced.exhausted.is_none() && !replaced.unavailable);
     }
 
     #[test]
@@ -154,7 +152,7 @@ mod unit {
         );
         let text = "ylwenna.kervadec@canary-mail.fr";
         let replaced = replace_spans(text, &detect_spans(text), &pseudonymizer, |_| false);
-        assert!(replaced.exhausted);
+        assert!(replaced.unavailable && replaced.exhausted.is_none());
         assert!(replaced.text.starts_with("<email id="));
     }
 

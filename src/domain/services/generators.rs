@@ -7,7 +7,7 @@ use regex::Regex;
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 
-use crate::domain::types::{GeneratorConfig, Kind};
+use crate::domain::types::{GeneratorConfig, Ipv4Pool, Kind};
 
 pub(crate) const RESERVED_EMAIL_DOMAINS: [&str; 3] = ["example.com", "example.net", "example.org"];
 
@@ -27,6 +27,7 @@ static TIME_SUFFIX: LazyLock<Regex> = LazyLock::new(|| {
 const PSEUDONYM_BANK_CODE: &str = "99999";
 const CARD_PREFIX: &str = "400000";
 const DOCUMENTATION_IPV4_NETWORKS: [[u8; 3]; 3] = [[192, 0, 2], [198, 51, 100], [203, 0, 113]];
+const IPV4_DRAWS_BEFORE_IPV6_FALLBACK: usize = 8;
 const DOCUMENTATION_IPV6_PREFIX: [u16; 2] = [0x2001, 0x0db8];
 
 const NAME_ONSETS: [&str; 24] = [
@@ -200,6 +201,7 @@ pub(crate) fn generate<R: Rng + ?Sized>(
     value: &str,
     rng: &mut R,
     config: &GeneratorConfig,
+    attempt: usize,
 ) -> String {
     match kind {
         Kind::Email => email(rng),
@@ -209,7 +211,7 @@ pub(crate) fn generate<R: Rng + ?Sized>(
         Kind::Siret => overlay_digits(value, &siret(rng)),
         Kind::Nir => nir(value, rng),
         Kind::CardNumber => overlay_digits(value, &card_number(rng)),
-        Kind::IpAddress => ip_address(value, rng),
+        Kind::IpAddress => ip_address(value, rng, config, attempt),
         Kind::PersonName => person_name(value, rng),
         Kind::LastName => apply_case(&last_name(rng), case_of(value)),
         Kind::FirstName => apply_case(first_name(rng), case_of(value)),
@@ -605,10 +607,17 @@ fn nir<R: Rng + ?Sized>(value: &str, rng: &mut R) -> String {
     overlay_digits(value, &format!("{body}{key:02}"))
 }
 
-fn ip_address<R: Rng + ?Sized>(value: &str, rng: &mut R) -> String {
+fn ip_address<R: Rng + ?Sized>(
+    value: &str,
+    rng: &mut R,
+    config: &GeneratorConfig,
+    attempt: usize,
+) -> String {
     let (address, suffix) = value.split_at(value.find('/').unwrap_or(value.len()));
     let suffix = if is_prefix_length(suffix) { suffix } else { "" };
-    let generated = if address.contains(':') {
+    let falls_back = config.ipv4_pool == Ipv4Pool::DocumentationNetworksThenIpv6
+        && attempt >= IPV4_DRAWS_BEFORE_IPV6_FALLBACK;
+    let generated = if address.contains(':') || falls_back {
         let mut segment = || below(rng, 0x1_0000) as u16;
         Ipv6Addr::new(
             DOCUMENTATION_IPV6_PREFIX[0],
@@ -940,6 +949,7 @@ mod unit {
     fn la_limite_du_pool_de_telephones_restreint_les_tirages() {
         let config = GeneratorConfig {
             phone_pool_limit: Some(3),
+            ..GeneratorConfig::default()
         };
         let mut generator = rng(9);
         for _ in 0..100 {
@@ -949,6 +959,41 @@ mod unit {
                 "{text}"
             );
         }
+    }
+
+    #[test]
+    fn par_defaut_une_ipv4_reste_dans_les_trois_reseaux_de_documentation_quel_que_soit_le_tirage() {
+        let config = GeneratorConfig::default();
+        let mut generator = rng(11);
+        for attempt in 0..200 {
+            let text = ip_address("10.1.2.3", &mut generator, &config, attempt);
+            assert!(!text.contains(':'), "{text}");
+            assert!(is_documentation_ip(&text), "{text}");
+        }
+    }
+
+    #[test]
+    fn l_option_ipv6_garde_l_ipv4_au_debut_puis_bascule_en_documentation_ipv6() {
+        let config = GeneratorConfig {
+            ipv4_pool: Ipv4Pool::DocumentationNetworksThenIpv6,
+            ..GeneratorConfig::default()
+        };
+        let mut generator = rng(12);
+        for attempt in 0..IPV4_DRAWS_BEFORE_IPV6_FALLBACK {
+            let text = ip_address("10.1.2.3", &mut generator, &config, attempt);
+            assert!(!text.contains(':'), "{text}");
+        }
+        let text = ip_address(
+            "10.1.2.3/24",
+            &mut generator,
+            &config,
+            IPV4_DRAWS_BEFORE_IPV6_FALLBACK,
+        );
+        assert!(
+            text.starts_with("2001:db8:") && text.ends_with("/24"),
+            "{text}"
+        );
+        assert!(is_documentation_ip(&text), "{text}");
     }
 
     #[test]

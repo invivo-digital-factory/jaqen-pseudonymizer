@@ -6,7 +6,7 @@ use super::config::data_dir_from_env;
 use crate::application::use_cases::pseudonymize_texts::PseudonymizeTexts;
 use crate::domain::services::keys::Keys;
 use crate::domain::services::pseudonymizer::Pseudonymizer;
-use crate::domain::types::GeneratorConfig;
+use crate::domain::types::{GeneratorConfig, Ipv4Pool};
 use crate::infrastructure::data_sources::data_directory::open_data_directory;
 use crate::infrastructure::errors::DataDirError;
 use crate::infrastructure::repositories::sqlite_pseudonym_store::SqlitePseudonymStore;
@@ -23,8 +23,11 @@ pub fn open_pseudonymizer(
 }
 
 pub fn pseudonymize_handler(data_dir: &Path) -> Result<PseudonymizeHandler, String> {
-    let pseudonymizer = open_pseudonymizer(data_dir, GeneratorConfig::default())
-        .map_err(|error| error.to_string())?;
+    let config = GeneratorConfig {
+        ipv4_pool: Ipv4Pool::DocumentationNetworksThenIpv6,
+        ..GeneratorConfig::default()
+    };
+    let pseudonymizer = open_pseudonymizer(data_dir, config).map_err(|error| error.to_string())?;
     Ok(PseudonymizeHandler::new(PseudonymizeTexts::new(Arc::new(
         pseudonymizer,
     ))))

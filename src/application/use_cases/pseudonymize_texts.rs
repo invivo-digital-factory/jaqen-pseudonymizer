@@ -4,6 +4,7 @@ use crate::domain::services::detect::detect_spans;
 use crate::domain::services::pseudonymizer::Pseudonymizer;
 use crate::domain::services::text_replacement::replace_spans;
 use crate::domain::services::typed_text::typed_text;
+use crate::domain::types::Kind;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PseudonymizedText {
@@ -13,8 +14,10 @@ pub struct PseudonymizedText {
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum PseudonymizeTextsError {
-    #[error("the pseudonym store could not serve every value; no output was written")]
+    #[error("the pseudonym store is unavailable; no output was written")]
     StoreUnavailable,
+    #[error("the pseudonym space for kind {} is exhausted; no output was written", .0.as_str())]
+    NamespaceExhausted(Kind),
 }
 
 #[derive(Clone)]
@@ -38,7 +41,10 @@ impl PseudonymizeTexts {
         let replaced = replace_spans(text, &detect_spans(text), &self.pseudonymizer, |fragment| {
             self.pseudonymizer.looks_like_pseudonym(fragment).is_some()
         });
-        if replaced.exhausted {
+        if let Some(kind) = replaced.exhausted {
+            return Err(PseudonymizeTextsError::NamespaceExhausted(kind));
+        }
+        if replaced.unavailable {
             return Err(PseudonymizeTextsError::StoreUnavailable);
         }
         Ok(PseudonymizedText {
@@ -108,12 +114,27 @@ mod unit {
     #[test]
     fn un_espace_de_pseudonymes_epuise_fait_echouer_tout_le_passage() {
         let result = use_case(Box::new(ExhaustedStore)).execute(&texts(&["06 41 27 83 95"]));
-        assert_eq!(result, Err(PseudonymizeTextsError::StoreUnavailable));
+        assert_eq!(
+            result,
+            Err(PseudonymizeTextsError::NamespaceExhausted(Kind::Phone))
+        );
     }
 
     #[test]
     fn le_message_d_echec_ne_contient_aucune_valeur() {
-        let message = PseudonymizeTextsError::StoreUnavailable.to_string();
-        assert!(!message.contains("canary"));
+        for error in [
+            PseudonymizeTextsError::StoreUnavailable,
+            PseudonymizeTextsError::NamespaceExhausted(Kind::IpAddress),
+        ] {
+            assert!(!error.to_string().contains("canary"));
+        }
+    }
+
+    #[test]
+    fn les_deux_messages_d_echec_se_distinguent() {
+        assert_ne!(
+            PseudonymizeTextsError::StoreUnavailable.to_string(),
+            PseudonymizeTextsError::NamespaceExhausted(Kind::IpAddress).to_string()
+        );
     }
 }
