@@ -192,3 +192,77 @@ pub fn companion_files(path: &Path) -> [PathBuf; 2] {
         PathBuf::from(name)
     })
 }
+
+#[cfg(test)]
+mod integration {
+    use super::*;
+
+    fn open_store(dir: &tempfile::TempDir) -> SqlitePseudonymStore {
+        SqlitePseudonymStore::open(&dir.path().join("mapping.sqlite"), &[1u8; 32]).unwrap()
+    }
+
+    fn create(
+        store: &SqlitePseudonymStore,
+        kind: Kind,
+        key: u8,
+        max_draws: usize,
+        draws: &[&str],
+    ) -> StoreOutcome {
+        let mut remaining = draws.iter().cycle();
+        store
+            .get_or_create(
+                kind,
+                &[key; 32],
+                max_draws,
+                &mut || remaining.next().unwrap().to_string(),
+                &|| Ok(vec![key]),
+            )
+            .unwrap()
+    }
+
+    #[test]
+    fn un_pseudonyme_deja_pris_pour_ce_type_est_retire_puis_l_epuisement_est_signale() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = open_store(&dir);
+        let first = create(&store, Kind::Email, 1, 3, &["x@ex.org"]);
+        assert!(matches!(first, StoreOutcome::Created(text) if text == "x@ex.org"));
+        let second = create(&store, Kind::Email, 2, 3, &["x@ex.org", "y@ex.org"]);
+        assert!(matches!(second, StoreOutcome::Created(text) if text == "y@ex.org"));
+        let third = create(&store, Kind::Email, 3, 2, &["x@ex.org"]);
+        assert!(matches!(third, StoreOutcome::Exhausted));
+        let again = create(&store, Kind::Email, 1, 3, &["z@ex.org"]);
+        assert!(matches!(again, StoreOutcome::Known(text) if text == "x@ex.org"));
+    }
+
+    #[test]
+    fn la_meme_chaine_est_acceptee_sous_un_autre_type() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = open_store(&dir);
+        create(&store, Kind::Email, 1, 3, &["same"]);
+        let other = create(&store, Kind::Phone, 2, 3, &["same"]);
+        assert!(matches!(other, StoreOutcome::Created(text) if text == "same"));
+    }
+
+    #[test]
+    fn find_rend_les_lignes_du_pseudonyme_triees_par_type() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = open_store(&dir);
+        create(&store, Kind::Phone, 2, 3, &["same"]);
+        create(&store, Kind::Email, 1, 3, &["same"]);
+        let found = store.find("same").unwrap();
+        assert_eq!(
+            found,
+            vec![
+                (Kind::Email.as_str().to_string(), vec![1]),
+                (Kind::Phone.as_str().to_string(), vec![2]),
+            ]
+        );
+    }
+
+    #[test]
+    fn find_d_un_pseudonyme_inconnu_rend_une_liste_vide() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = open_store(&dir);
+        assert!(store.find("inconnu").unwrap().is_empty());
+    }
+}
