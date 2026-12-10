@@ -1,9 +1,9 @@
 use cucumber::gherkin::Step;
 use cucumber::{given, then, when};
+use jaqen::composition::pseudonymize::open_pseudonymizer;
 use jaqen::domain::services::detect::detect_spans;
 use jaqen::domain::services::text_replacement::replace_spans;
 use jaqen::domain::types::{GeneratorConfig, Kind};
-use jaqen::infrastructure::data_sources::data_directory::open_pseudonymizer;
 use serde_json::Value;
 
 use super::world::JaqenWorld;

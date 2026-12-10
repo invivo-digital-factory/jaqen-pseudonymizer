@@ -8,6 +8,7 @@ use crate::domain::errors::PseudoError;
 use crate::domain::repositories::PseudonymStore;
 use crate::domain::types::{Kind, StoreOutcome};
 use crate::infrastructure::data_sources::secret_file::{create_private_file, restrict_permissions};
+use crate::infrastructure::errors::DataDirError;
 
 const BUSY_TIMEOUT: Duration = Duration::from_secs(10);
 const BUSY_RETRY_PAUSE: Duration = Duration::from_millis(10);
@@ -36,7 +37,7 @@ pub struct SqlitePseudonymStore {
 }
 
 impl SqlitePseudonymStore {
-    pub fn open(path: &Path, key_check: &[u8; 32]) -> Result<Self, PseudoError> {
+    pub fn open(path: &Path, key_check: &[u8; 32]) -> Result<Self, DataDirError> {
         create_private_file(path)?;
         let mut connection = Connection::open(path)?;
         connection.busy_timeout(BUSY_TIMEOUT)?;
@@ -45,7 +46,7 @@ impl SqlitePseudonymStore {
             connection.pragma_update_and_check(None, "journal_mode", "WAL", |row| row.get(0))
         })?;
         if !mode.eq_ignore_ascii_case("wal") {
-            return Err(PseudoError::WalUnavailable {
+            return Err(DataDirError::WalUnavailable {
                 store: path.to_path_buf(),
                 mode,
             });
@@ -145,7 +146,7 @@ fn verify_key(
     started: Instant,
     path: &Path,
     key_check: &[u8; 32],
-) -> Result<(), PseudoError> {
+) -> Result<(), DataDirError> {
     let stored: Vec<u8> = retry_busy(started, || {
         connection.execute(
             "INSERT OR IGNORE INTO meta (key, value) VALUES (?1, ?2)",
@@ -158,7 +159,7 @@ fn verify_key(
         )
     })?;
     if stored.as_slice() != key_check.as_slice() {
-        return Err(PseudoError::secret_mismatch(path.to_path_buf()));
+        return Err(DataDirError::secret_mismatch(path.to_path_buf()));
     }
     Ok(())
 }
