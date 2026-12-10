@@ -38,9 +38,19 @@ impl PseudonymizeTexts {
     }
 
     fn pseudonymize(&self, text: &str) -> Result<PseudonymizedText, PseudonymizeTextsError> {
-        let replaced = replace_spans(text, &detect_spans(text), &self.pseudonymizer, |fragment| {
-            self.pseudonymizer.reverse(fragment).is_some()
-        });
+        let replaced =
+            replace_spans(
+                text,
+                &detect_spans(text),
+                &self.pseudonymizer,
+                |fragment| match (
+                    self.pseudonymizer.looks_like_pseudonym(fragment),
+                    self.pseudonymizer.reverse(fragment),
+                ) {
+                    (Some(shape), Some((issued, _))) => shape == issued,
+                    _ => false,
+                },
+            );
         if let Some(kind) = replaced.exhausted {
             return Err(PseudonymizeTextsError::NamespaceExhausted(kind));
         }
@@ -146,6 +156,38 @@ mod unit {
                 .unwrap();
             assert_eq!(again[0].pseudonymized, item.pseudonymized);
         }
+    }
+
+    #[test]
+    fn un_nom_realiste_emis_comme_pseudonyme_n_est_pas_conserve_dans_un_texte_externe() {
+        let keys = Keys::new(std::array::from_fn(|index| index as u8));
+        let store = MemoryStore::default();
+        store
+            .get_or_create(
+                Kind::LastName,
+                &[7; 32],
+                1,
+                &mut || "Petit".to_string(),
+                &|| keys.encrypt(Kind::LastName, "Dupont"),
+            )
+            .unwrap();
+        let pseudonymizer = Pseudonymizer::new(
+            Keys::new(std::array::from_fn(|index| index as u8)),
+            Box::new(store),
+            GeneratorConfig::default(),
+        );
+        assert!(pseudonymizer.reverse("Petit").is_some());
+        let result = PseudonymizeTexts::new(Arc::new(pseudonymizer))
+            .execute(&texts(&["rappeler M. Petit demain"]))
+            .unwrap();
+        assert!(!result[0].pseudonymized.contains("Petit"));
+    }
+
+    #[test]
+    fn une_forme_reservee_avec_un_magasin_en_panne_fait_echouer_le_passage() {
+        let result = use_case(Box::new(FailingStore))
+            .execute(&texts(&["tester avec jean.dupont@example.com"]));
+        assert_eq!(result, Err(PseudonymizeTextsError::StoreUnavailable));
     }
 
     #[test]
