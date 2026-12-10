@@ -1,0 +1,140 @@
+use std::sync::Arc;
+
+use crate::domain::services::detect::detect_spans;
+use crate::domain::services::pseudonymizer::Pseudonymizer;
+use crate::domain::services::text_replacement::replace_spans;
+use crate::domain::services::typed_text::typed_text;
+use crate::domain::types::Kind;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PseudonymizedText {
+    pub pseudonymized: String,
+    pub typed: String,
+}
+
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum PseudonymizeTextsError {
+    #[error("the pseudonym store is unavailable; no output was written")]
+    StoreUnavailable,
+    #[error("the pseudonym space for kind {} is exhausted; no output was written", .0.as_str())]
+    NamespaceExhausted(Kind),
+}
+
+#[derive(Clone)]
+pub struct PseudonymizeTexts {
+    pseudonymizer: Arc<Pseudonymizer>,
+}
+
+impl PseudonymizeTexts {
+    pub fn new(pseudonymizer: Arc<Pseudonymizer>) -> Self {
+        Self { pseudonymizer }
+    }
+
+    pub fn execute(
+        &self,
+        texts: &[String],
+    ) -> Result<Vec<PseudonymizedText>, PseudonymizeTextsError> {
+        texts.iter().map(|text| self.pseudonymize(text)).collect()
+    }
+
+    fn pseudonymize(&self, text: &str) -> Result<PseudonymizedText, PseudonymizeTextsError> {
+        let replaced = replace_spans(text, &detect_spans(text), &self.pseudonymizer, |fragment| {
+            self.pseudonymizer.looks_like_pseudonym(fragment).is_some()
+        });
+        if let Some(kind) = replaced.exhausted {
+            return Err(PseudonymizeTextsError::NamespaceExhausted(kind));
+        }
+        if replaced.unavailable {
+            return Err(PseudonymizeTextsError::StoreUnavailable);
+        }
+        Ok(PseudonymizedText {
+            pseudonymized: replaced.text,
+            typed: typed_text(text),
+        })
+    }
+}
+
+#[cfg(test)]
+mod unit {
+    use super::*;
+    use crate::domain::repositories::PseudonymStore;
+    use crate::domain::services::keys::Keys;
+    use crate::domain::services::test_stores::{ExhaustedStore, FailingStore, MemoryStore};
+    use crate::domain::types::GeneratorConfig;
+
+    fn use_case(store: Box<dyn PseudonymStore>) -> PseudonymizeTexts {
+        let keys = Keys::new(std::array::from_fn(|index| index as u8));
+        PseudonymizeTexts::new(Arc::new(Pseudonymizer::new(
+            keys,
+            store,
+            GeneratorConfig::default(),
+        )))
+    }
+
+    fn texts(values: &[&str]) -> Vec<String> {
+        values.iter().map(ToString::to_string).collect()
+    }
+
+    #[test]
+    fn chaque_texte_rend_sa_version_pseudonymisee_et_sa_version_typee_dans_l_ordre() {
+        let result = use_case(Box::new(MemoryStore::default()))
+            .execute(&texts(&[
+                "écrire à ylwenna.kervadec@canary-mail.fr",
+                "",
+                "RAS",
+            ]))
+            .unwrap();
+        assert_eq!(result.len(), 3);
+        assert_eq!(result[0].typed, "écrire à EMAIL");
+        assert!(!result[0].pseudonymized.contains("kervadec"));
+        assert_eq!(result[1].pseudonymized, "");
+        assert_eq!(result[2].pseudonymized, "RAS");
+        assert_eq!(result[2].typed, "RAS");
+    }
+
+    #[test]
+    fn un_pseudonyme_deja_produit_n_est_pas_pseudonymise_une_seconde_fois() {
+        let use_case = use_case(Box::new(MemoryStore::default()));
+        let first = use_case
+            .execute(&texts(&["ylwenna.kervadec@canary-mail.fr"]))
+            .unwrap();
+        let again = use_case
+            .execute(&texts(&[first[0].pseudonymized.as_str()]))
+            .unwrap();
+        assert_eq!(again[0].pseudonymized, first[0].pseudonymized);
+    }
+
+    #[test]
+    fn un_magasin_en_panne_fait_echouer_tout_le_passage() {
+        let result = use_case(Box::new(FailingStore))
+            .execute(&texts(&["RAS", "ylwenna.kervadec@canary-mail.fr"]));
+        assert_eq!(result, Err(PseudonymizeTextsError::StoreUnavailable));
+    }
+
+    #[test]
+    fn un_espace_de_pseudonymes_epuise_fait_echouer_tout_le_passage() {
+        let result = use_case(Box::new(ExhaustedStore)).execute(&texts(&["06 41 27 83 95"]));
+        assert_eq!(
+            result,
+            Err(PseudonymizeTextsError::NamespaceExhausted(Kind::Phone))
+        );
+    }
+
+    #[test]
+    fn le_message_d_echec_ne_contient_aucune_valeur() {
+        for error in [
+            PseudonymizeTextsError::StoreUnavailable,
+            PseudonymizeTextsError::NamespaceExhausted(Kind::IpAddress),
+        ] {
+            assert!(!error.to_string().contains("canary"));
+        }
+    }
+
+    #[test]
+    fn les_deux_messages_d_echec_se_distinguent() {
+        assert_ne!(
+            PseudonymizeTextsError::StoreUnavailable.to_string(),
+            PseudonymizeTextsError::NamespaceExhausted(Kind::IpAddress).to_string()
+        );
+    }
+}
