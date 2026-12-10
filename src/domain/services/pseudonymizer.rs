@@ -283,6 +283,27 @@ mod unit {
     }
 
     #[test]
+    fn les_jetons_et_pseudonymes_d_un_secret_fixe_sont_ceux_de_scarif() {
+        let pseudonymizer = with_store(0, Box::new(MemoryStore::default()));
+        assert_eq!(
+            pseudonymizer.opaque_token("value", "Kervadec2026"),
+            "<value id=71db42f9>"
+        );
+        assert_eq!(
+            pseudonymizer
+                .pseudonymize(Kind::Email, "ylwenna.kervadec@canary-mail.fr")
+                .text,
+            "florent.greprocourt45@example.com"
+        );
+        assert_eq!(
+            pseudonymizer
+                .pseudonymize(Kind::IpAddress, "10.12.34.56")
+                .text,
+            "203.0.113.200"
+        );
+    }
+
+    #[test]
     fn le_pseudonymiseur_est_send_et_sync() {
         fn assert_send_sync<T: Send + Sync>() {}
         assert_send_sync::<Pseudonymizer>();
