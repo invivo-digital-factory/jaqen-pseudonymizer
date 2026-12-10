@@ -50,12 +50,12 @@ impl PseudonymStore for MemoryStore {
         Ok(StoreOutcome::Exhausted)
     }
 
-    fn find(&self, pseudonym: &str) -> Result<Vec<(String, Vec<u8>)>, PseudoError> {
+    fn find(&self, pseudonym: &str) -> Result<Vec<(Kind, Vec<u8>)>, PseudoError> {
         let rows = self.rows.lock().unwrap();
-        let mut found: Vec<(String, Vec<u8>)> = rows
+        let mut found: Vec<(Kind, Vec<u8>)> = rows
             .iter()
             .filter(|row| row.pseudonym == pseudonym)
-            .map(|row| (row.kind.as_str().to_string(), row.ciphertext.clone()))
+            .map(|row| (row.kind, row.ciphertext.clone()))
             .collect();
         found.sort();
         Ok(found)
@@ -76,7 +76,7 @@ impl PseudonymStore for FailingStore {
         Err(PseudoError::Store("unavailable".to_string()))
     }
 
-    fn find(&self, _pseudonym: &str) -> Result<Vec<(String, Vec<u8>)>, PseudoError> {
+    fn find(&self, _pseudonym: &str) -> Result<Vec<(Kind, Vec<u8>)>, PseudoError> {
         Err(PseudoError::Store("unavailable".to_string()))
     }
 }
@@ -95,7 +95,7 @@ impl PseudonymStore for ExhaustedStore {
         Ok(StoreOutcome::Exhausted)
     }
 
-    fn find(&self, _pseudonym: &str) -> Result<Vec<(String, Vec<u8>)>, PseudoError> {
+    fn find(&self, _pseudonym: &str) -> Result<Vec<(Kind, Vec<u8>)>, PseudoError> {
         Ok(Vec::new())
     }
 }

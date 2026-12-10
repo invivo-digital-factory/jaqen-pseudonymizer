@@ -120,7 +120,7 @@ impl PseudonymStore for SqlitePseudonymStore {
         Ok(StoreOutcome::Created(pseudonym))
     }
 
-    fn find(&self, pseudonym: &str) -> Result<Vec<(String, Vec<u8>)>, PseudoError> {
+    fn find(&self, pseudonym: &str) -> Result<Vec<(Kind, Vec<u8>)>, PseudoError> {
         let connection = self
             .connection
             .lock()
@@ -129,9 +129,14 @@ impl PseudonymStore for SqlitePseudonymStore {
             "SELECT kind, real_ct FROM mappings WHERE pseudonym = ?1 ORDER BY kind",
         )?;
         let rows = statement
-            .query_map(params![pseudonym], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .query_map(params![pseudonym], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, Vec<u8>>(1)?))
+            })?
             .collect::<Result<Vec<_>, _>>()?;
-        Ok(rows)
+        Ok(rows
+            .into_iter()
+            .filter_map(|(name, ciphertext)| Kind::parse(&name).map(|kind| (kind, ciphertext)))
+            .collect())
     }
 }
 
@@ -250,13 +255,7 @@ mod integration {
         create(&store, Kind::Phone, 2, 3, &["same"]);
         create(&store, Kind::Email, 1, 3, &["same"]);
         let found = store.find("same").unwrap();
-        assert_eq!(
-            found,
-            vec![
-                (Kind::Email.as_str().to_string(), vec![1]),
-                (Kind::Phone.as_str().to_string(), vec![2]),
-            ]
-        );
+        assert_eq!(found, vec![(Kind::Email, vec![1]), (Kind::Phone, vec![2]),]);
     }
 
     #[test]

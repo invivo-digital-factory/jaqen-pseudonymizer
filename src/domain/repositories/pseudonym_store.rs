@@ -11,5 +11,5 @@ pub trait PseudonymStore: Send + Sync {
         encrypt: &dyn Fn() -> Result<Vec<u8>, PseudoError>,
     ) -> Result<StoreOutcome, PseudoError>;
 
-    fn find(&self, pseudonym: &str) -> Result<Vec<(String, Vec<u8>)>, PseudoError>;
+    fn find(&self, pseudonym: &str) -> Result<Vec<(Kind, Vec<u8>)>, PseudoError>;
 }
