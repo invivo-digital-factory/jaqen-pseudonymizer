@@ -99,26 +99,3 @@ impl PseudonymStore for ExhaustedStore {
         Ok(Vec::new())
     }
 }
-
-#[derive(Default)]
-pub struct FindFailingStore {
-    inner: MemoryStore,
-}
-
-impl PseudonymStore for FindFailingStore {
-    fn get_or_create(
-        &self,
-        kind: Kind,
-        forward_key: &[u8; 32],
-        max_draws: usize,
-        draw: &mut dyn FnMut() -> String,
-        encrypt: &dyn Fn() -> Result<Vec<u8>, PseudoError>,
-    ) -> Result<StoreOutcome, PseudoError> {
-        self.inner
-            .get_or_create(kind, forward_key, max_draws, draw, encrypt)
-    }
-
-    fn find(&self, _pseudonym: &str) -> Result<Vec<(String, Vec<u8>)>, PseudoError> {
-        Err(PseudoError::Store("unavailable".to_string()))
-    }
-}

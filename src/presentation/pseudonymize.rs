@@ -83,6 +83,8 @@ impl PseudonymizeHandler {
 
 #[cfg(test)]
 mod unit {
+    use std::sync::Arc;
+
     use super::*;
     use crate::domain::services::keys::Keys;
     use crate::domain::services::pseudonymizer::Pseudonymizer;
@@ -91,11 +93,12 @@ mod unit {
 
     fn handler() -> PseudonymizeHandler {
         let keys = Keys::new(std::array::from_fn(|index| index as u8));
-        let pseudonymizer = Pseudonymizer::new(keys, GeneratorConfig::default());
-        PseudonymizeHandler::new(PseudonymizeTexts::new(
-            pseudonymizer,
+        let pseudonymizer = Pseudonymizer::new(
+            keys,
             Box::new(MemoryStore::default()),
-        ))
+            GeneratorConfig::default(),
+        );
+        PseudonymizeHandler::new(PseudonymizeTexts::new(Arc::new(pseudonymizer)))
     }
 
     #[test]

@@ -1,6 +1,8 @@
 use cucumber::gherkin::Step;
 use cucumber::{given, then, when};
-use jaqen::composition::pseudonymize::open_pseudonymize_texts;
+use jaqen::composition::pseudonymize::open_pseudonymizer;
+use jaqen::domain::services::detect::detect_spans;
+use jaqen::domain::services::text_replacement::replace_spans;
 use jaqen::domain::types::{GeneratorConfig, Kind};
 use serde_json::Value;
 
@@ -59,9 +61,9 @@ async fn second_workstation(world: &mut JaqenWorld) {
 
 #[given(regex = r"^un magasin dont le secret a disparu$")]
 async fn store_without_secret(world: &mut JaqenWorld) {
-    let pseudonymizer = open_pseudonymize_texts(world.data_dir.path(), GeneratorConfig::default())
+    let pseudonymizer = open_pseudonymizer(world.data_dir.path(), GeneratorConfig::default())
         .expect("an opened store");
-    pseudonymizer.pseudonymize_value(Kind::Email, "ylwenna.kervadec@canary-mail.fr");
+    pseudonymizer.pseudonymize(Kind::Email, "ylwenna.kervadec@canary-mail.fr");
     drop(pseudonymizer);
     std::fs::remove_file(world.data_dir.path().join("secret")).expect("secret removed");
 }
@@ -118,10 +120,13 @@ async fn pseudonymized_lacks(
     regex = r"^le texte (\d+) pseudonymisé est celui que donne le remplacement de la bibliothèque$"
 )]
 async fn pseudonymized_is_library_replacement(world: &mut JaqenWorld, position: usize) {
-    let pseudonymizer = open_pseudonymize_texts(world.data_dir.path(), GeneratorConfig::default())
+    let pseudonymizer = open_pseudonymizer(world.data_dir.path(), GeneratorConfig::default())
         .expect("an opened store");
     let text = input_text(world, position);
-    let expected = pseudonymizer.replace(&text).expect("a replacement").text;
+    let expected = replace_spans(&text, &detect_spans(&text), &pseudonymizer, |fragment| {
+        pseudonymizer.looks_like_pseudonym(fragment).is_some()
+    })
+    .text;
     assert_eq!(field(&world.outcome, position, "pseudonymized"), expected);
 }
 

@@ -1,4 +1,5 @@
 use std::path::Path;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use cucumber::World;
@@ -73,12 +74,10 @@ impl JaqenWorld {
             let store = StoreDownAfterFirstValue {
                 served: AtomicUsize::new(0),
             };
-            let pseudonymizer = Pseudonymizer::new(keys, GeneratorConfig::default());
-            return PseudonymizeHandler::new(PseudonymizeTexts::new(
-                pseudonymizer,
-                Box::new(store),
-            ))
-            .respond(input);
+            let pseudonymizer =
+                Pseudonymizer::new(keys, Box::new(store), GeneratorConfig::default());
+            return PseudonymizeHandler::new(PseudonymizeTexts::new(Arc::new(pseudonymizer)))
+                .respond(input);
         }
         jaqen::composition::pseudonymize::pseudonymize_handler(data_dir)?.respond(input)
     }
