@@ -225,6 +225,21 @@ fn is_uuid(value: &str) -> bool {
 #[cfg(test)]
 mod unit {
     #[test]
+    fn la_forme_de_nom_sans_casse_accepte_majuscules_et_minuscules() {
+        use crate::domain::types::Kind;
+        assert_eq!(super::any_case_name_shape("DUPONT"), Some(Kind::LastName));
+        assert_eq!(
+            super::any_case_name_shape("jean dupont"),
+            Some(Kind::PersonName)
+        );
+        assert_eq!(super::any_case_name_shape("ab cd"), None);
+        assert_eq!(
+            super::any_case_name_shape("un deux trois quatre cinq"),
+            None
+        );
+    }
+
+    #[test]
     fn un_nom_entre_guillemets_garde_sa_forme_de_nom() {
         assert_eq!(
             super::name_shape("Zivrelle \"Brizolier\""),

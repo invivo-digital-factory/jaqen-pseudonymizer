@@ -337,6 +337,16 @@ pub fn detect_spans(text: &str) -> Vec<Span> {
 
 #[cfg(test)]
 mod unit {
+    #[test]
+    fn les_spans_structurels_rendent_le_courriel_et_ignorent_les_noms() {
+        let text = "Jean Dupont ecrit a jean@example.com";
+        let spans = structural_spans(text);
+        assert_eq!(spans.len(), 1);
+        assert_eq!(spans[0].kind, Kind::Email);
+        assert_eq!(&text[spans[0].start..spans[0].end], "jean@example.com");
+        assert!(structural_spans("  ").is_empty());
+    }
+
     use super::*;
 
     #[test]

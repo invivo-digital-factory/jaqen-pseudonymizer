@@ -36,6 +36,43 @@ fn create_private_dir(path: &Path) -> Result<(), DataDirError> {
 
 #[cfg(test)]
 mod unit {
+    #[test]
+    fn un_secret_existant_aux_droits_ouverts_repasse_en_prive() {
+        let root = tempfile::tempdir().unwrap();
+        let secret_path = root.path().join(SECRET_FILE);
+        std::fs::write(&secret_path, [9u8; SECRET_LEN]).unwrap();
+        std::fs::set_permissions(&secret_path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let opened = open_data_directory(root.path()).unwrap();
+        assert_eq!(mode(&secret_path), 0o600);
+        assert_eq!(opened.secret, [9u8; SECRET_LEN]);
+    }
+
+    #[test]
+    fn un_secret_partiel_est_attendu_jusqu_a_sa_fin_d_ecriture() {
+        let root = tempfile::tempdir().unwrap();
+        let secret_path = root.path().join(SECRET_FILE);
+        std::fs::write(&secret_path, [7u8; 5]).unwrap();
+        let writer_path = secret_path.clone();
+        let writer = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            std::fs::write(writer_path, [7u8; SECRET_LEN]).unwrap();
+        });
+        let loaded = secret_file::load_or_create(&secret_path).unwrap();
+        writer.join().unwrap();
+        assert_eq!(loaded, [7u8; SECRET_LEN]);
+    }
+
+    #[test]
+    fn un_secret_trop_long_est_refuse_sans_attendre() {
+        let root = tempfile::tempdir().unwrap();
+        let secret_path = root.path().join(SECRET_FILE);
+        std::fs::write(&secret_path, [7u8; SECRET_LEN + 1]).unwrap();
+        let started = std::time::Instant::now();
+        let error = secret_file::load_or_create(&secret_path).err().unwrap();
+        assert!(matches!(error, DataDirError::CorruptSecret { .. }));
+        assert!(started.elapsed() < std::time::Duration::from_secs(1));
+    }
+
     use super::*;
     use std::os::unix::fs::PermissionsExt;
 
