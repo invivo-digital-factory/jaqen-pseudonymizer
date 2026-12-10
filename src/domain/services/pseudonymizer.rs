@@ -89,10 +89,8 @@ impl Pseudonymizer {
                 return None;
             }
         };
-        rows.into_iter().find_map(|(kind, ciphertext)| {
-            if !kind.is_reversible() {
-                return None;
-            }
+        rows.into_iter().find_map(|(name, ciphertext)| {
+            let kind = Kind::parse(&name).filter(|kind| kind.is_reversible())?;
             self.keys
                 .decrypt(kind, &ciphertext)
                 .map(|value| (kind, value))

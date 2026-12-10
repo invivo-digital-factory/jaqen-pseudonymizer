@@ -31,7 +31,7 @@ impl PseudonymStore for StoreDownAfterFirstValue {
         }
     }
 
-    fn find(&self, _pseudonym: &str) -> Result<Vec<(Kind, Vec<u8>)>, PseudoError> {
+    fn find(&self, _pseudonym: &str) -> Result<Vec<(String, Vec<u8>)>, PseudoError> {
         Ok(Vec::new())
     }
 }
